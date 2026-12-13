@@ -13,6 +13,9 @@ A small, free, open-source-style menu bar utility for macOS Sonoma on Intel iMac
 - Refresh item to rescan devices.
 - Installs a per-user LaunchAgent to start on future logins.
 
+## What's new in v1.4
+- The ON/OFF choice for each external display is **remembered**. A display you switched OFF is switched off again at launch, when the menu opens, or after it is reconnected. Displays you never touched stay ON.
+
 ## What's new in v1.3.2
 - External displays are now listed by their **product name** (e.g. "LG HDR 4K") instead of the generic type. The name is remembered, so a switched-off display keeps it.
 

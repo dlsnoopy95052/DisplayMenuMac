@@ -264,6 +264,13 @@ final class DisplayMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         get { UserDefaults.standard.dictionary(forKey: namesKey) as? [String: String] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: namesKey) }
     }
+    private var enforceAttempted: Set<String> = []
+    private let preferenceKey = "externalDisplayEnabledPreference"
+    /// The user's chosen ON/OFF state per external display (absent = never chosen = left alone, i.e. ON).
+    private var preferences: [String: Bool] {
+        get { UserDefaults.standard.dictionary(forKey: preferenceKey) as? [String: Bool] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: preferenceKey) }
+    }
     private var savedConfigs: [String: String] {
         get { UserDefaults.standard.dictionary(forKey: savedKey) as? [String: String] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: savedKey) }
@@ -407,6 +414,20 @@ final class DisplayMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         savedConfigs = configs
     }
 
+    /// Re-apply remembered OFF choices (e.g. after launch or reconnect). Returns true if a change was started.
+    private func enforcePreferences() -> Bool {
+        let wantOff = preferences.filter { !$0.value }.keys
+        enforceAttempted.formIntersection(detected.filter { $0.enabled }.map { $0.id })  // forget ones that are now off
+        for monitor in detected where !monitor.isInternal && monitor.enabled && wantOff.contains(monitor.id) {
+            // Stay recoverable, and never switch off the last active display.
+            guard savedConfigs[monitor.id] != nil, detected.filter({ $0.enabled && $0.id != monitor.id }).count > 0 else { continue }
+            guard enforceAttempted.insert(monitor.id).inserted else { continue }  // one try per ON period: no retry loops
+            applyAsync("id:\(monitor.id) enabled:false", failureTitle: "Unable to apply saved display setting")
+            return true
+        }
+        return false
+    }
+
     private func showError(_ message: String, _ detail: String) {
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -421,6 +442,7 @@ final class DisplayMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         detected = result.1 == 0 ? parse(result.0) : []
         resolveNames()
         remember(detected)
+        if !busy, enforcePreferences() { return }
         menu.removeAllItems()
         brightnessTargets.removeAll()
         let header = NSMenuItem(title: "Detected displays (\(detected.count))", action: nil, keyEquivalent: "")
@@ -645,7 +667,7 @@ final class DisplayMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         let wantEnabled = !monitor.enabled  // state requested from the menu the user clicked
-        if fresh.enabled == wantEnabled { return }  // already in the requested state: run nothing
+        if fresh.enabled == wantEnabled { preferences[id] = wantEnabled; return }  // already in the requested state: run nothing
 
         let argument: String
         if wantEnabled {
@@ -662,6 +684,7 @@ final class DisplayMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             argument = "id:\(id) enabled:false"
         }
+        preferences[id] = wantEnabled  // remember the choice across launches/reconnects
         handedOff = true
         applyAsync(argument, failureTitle: "Unable to change display")
     }
